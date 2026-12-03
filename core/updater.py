@@ -1,0 +1,496 @@
+# -*- coding: utf-8 -*-
+"""版本与在线更新模块（借鉴 GEO 增长指挥中心的可靠做法）。
+
+版本号规则
+----------
+版本形如 `主版本.次版本.修订号`，每次修改迭代 1 版（修订号 +1）：
+  - 例：1.0.0 → 1.0.1 → 1.0.2 …，1.0.9 之后 → 1.0.10
+  - 源码库起点为 1.0.0
+
+版本文件
+--------
+`version.json`（放软件根目录）：
+{
+  "version": "1.0.0",
+  "changes": [ {"n": 1, "date": "2026-11-13", "desc": "..."} , ... ]
+}
+每追加一条 changes，版本号按上面的规则自动进位。
+
+「当前版本」用 `data/update_config.json` 里的 `installed_version` 标记，
+不是代码版本 —— 这样发新版时不必把代码故意落后一版，检查更新照样能报出新版本。
+
+更新流程
+--------
+检查更新 → 下载 zip → 校验是 zip → 安全解压（保护名单 + 路径逃逸拦截 + 原子替换）
+→ 语法自检（有错就中止，保留原版）→ 写 installed_version → 重启。
+"""
+import datetime
+import fnmatch
+import json
+import os
+import shutil
+import tempfile
+import urllib.request
+import urllib.parse
+import zipfile
+
+VERSION_FILE = "version.json"
+UPDATE_CONFIG = "update_config.json"
+
+# 永不进入更新包 / 永不被更新覆盖的目录与文件
+PROTECT_DIRS = {"data", "logs", "update", "__pycache__", ".git", "build", "dist",
+                 "构建", "安装包", "backup", "backups", "回收站", "_trash"}
+PROTECT_FILES = {"update_config.json", "*.log", "*.bak", "*.pyc", "*.tmp", "*.zip",
+                 "*.key", "cookie.txt", ".session_key"}
+
+# 更新包内允许的文件类型（源码与静态资源）
+ALLOW_EXT = {".py", ".html", ".css", ".js", ".json", ".txt", ".md", ".ico", ".png",
+             ".jpg", ".svg", ".bat", ".cmd", ".yml", ".yaml"}
+
+
+# ============================================================ 路径
+def app_root():
+    """软件根目录（exe 所在目录 / 源码目录）。
+
+    支持环境变量 DYCS_APP_ROOT 覆盖（多实例 / 打包测试用）。
+    """
+    import sys
+    env = os.environ.get("DYCS_APP_ROOT")
+    if env:
+        return os.path.abspath(env)
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def code_root():
+    """业务代码所在目录（更新包覆盖这里）。
+
+    打包态：_internal/app/（app.py / core / templates / static / version.json）
+    源码态：项目根目录
+
+    之所以要单独区分：打包后业务代码是以真实文件形式落盘的（不进 PYZ 归档），
+    只有覆盖这些文件再重启，新的代码才会真正跑起来 —— 这是在线更新能生效的前提。
+    """
+    import sys
+    env = os.environ.get("DYCS_CODE_DIR")
+    if env and os.path.isdir(env):
+        return os.path.abspath(env)
+    if getattr(sys, "frozen", False):
+        base = getattr(sys, "_MEIPASS", "")
+        for cand in (os.path.join(base, "app"), base):
+            if os.path.isdir(os.path.join(cand, "core")):
+                return os.path.abspath(cand)
+        return os.path.abspath(base)
+    return app_root()
+
+
+def data_dir():
+    # 数据目录已迁移到 G 盘，与 desktop.py 的 DATA_DIR_OVERRIDE 保持一致
+    return r"G:\AI项目开发\抖音文案开发\data"
+
+
+# ============================================================ 版本号计算
+def next_version(current, steps=1):
+    """每次修改迭代一版：修订号 +steps，逐位进位（1.0.9 → 1.0.10）。"""
+    try:
+        parts = [int(x) for x in str(current).split(".")]
+        while len(parts) < 3:
+            parts.append(0)
+        major, minor, patch = parts[0], parts[1], parts[2]
+    except Exception:
+        major, minor, patch = 1, 0, 0
+    patch += steps
+    return "%d.%d.%d" % (major, minor, patch)
+
+
+def _bundled_version_file():
+    """打包后 version.json 被 PyInstaller 放在 _MEIPASS 里，找不到时回退到它。"""
+    import sys
+    if not getattr(sys, "frozen", False):
+        return ""
+    base = getattr(sys, "_MEIPASS", "")
+    if not base:
+        return ""
+    for cand in (os.path.join(base, VERSION_FILE),
+                 os.path.join(os.path.dirname(base), VERSION_FILE)):
+        if os.path.isfile(cand):
+            return cand
+    return ""
+
+
+def read_version(root=None):
+    """读取 version.json。"""
+    root = root or code_root()
+    p = os.path.join(root, VERSION_FILE)
+    if not os.path.isfile(p):
+        alt = _bundled_version_file()
+        if alt:
+            p = alt
+    if not os.path.isfile(p):
+        return {"version": "1.0.0", "changes": []}
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        d.setdefault("version", "1.0.0")
+        d.setdefault("changes", [])
+        return d
+    except Exception:
+        return {"version": "1.0.0", "changes": []}
+
+
+def write_version(d, root=None):
+    root = root or code_root()
+    p = os.path.join(root, VERSION_FILE)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+    return d
+
+
+def bump_version(desc, root=None):
+    """记录一次修改并推进版本号（发版时调用）。"""
+    root = root or code_root()
+    d = read_version(root)
+    ch = list(d.get("changes") or [])
+    ch.append({"n": len(ch) + 1,
+               "date": datetime.date.today().strftime("%Y-%m-%d"),
+               "desc": desc})
+    d["changes"] = ch
+    d["version"] = next_version(d.get("version", "1.0.0"), 1)
+    write_version(d, root)
+    return d
+
+
+# ============================================================ 更新配置（installed_version）
+def load_update_config():
+    p = os.path.join(data_dir(), UPDATE_CONFIG)
+    if not os.path.isfile(p):
+        return {"installed_version": "", "last_update": "", "update_url": ""}
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        d = {}
+    d.setdefault("installed_version", "")
+    d.setdefault("last_update", "")
+    d.setdefault("update_url", "")
+    return d
+
+
+def save_update_config(patch):
+    d = load_update_config()
+    d.update(patch or {})
+    os.makedirs(data_dir(), exist_ok=True)
+    p = os.path.join(data_dir(), UPDATE_CONFIG)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+    return d
+
+
+def current_version():
+    """这台机器已安装的版本。
+
+    没打过标记 → 认为等于代码版本（全新安装）。
+    """
+    code = read_version().get("version", "1.0.0")
+    inst = load_update_config().get("installed_version")
+    return inst or code
+
+
+# ============================================================ 安全解压
+def _hit_protect(name):
+    low = name.lower()
+    if low in {x.lower() for x in PROTECT_DIRS} or low in {x.lower() for x in PROTECT_FILES}:
+        return True
+    return any(fnmatch.fnmatchcase(low, p) for p in PROTECT_FILES)
+
+
+def _safe_parts(name):
+    """把 zip 内路径拆成安全段，拒绝绝对路径与 .. 逃逸。"""
+    name = name.replace("\\", "/")
+    if name.startswith("/") or ":" in name.split("/")[0]:
+        return None
+    parts = []
+    for seg in name.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            return None
+        parts.append(seg)
+    return parts or None
+
+
+def extract_bundle(zip_path, root):
+    """把更新包安全解压到 root。返回 (写入文件相对路径列表, 跳过数)。
+
+    绝不写到 root 之外；写入用 tmp + os.replace 原子替换，避免留下半截文件。
+    """
+    root = os.path.abspath(root)
+    root_l = root.lower()
+    written = []
+    skipped = 0
+    with zipfile.ZipFile(zip_path) as z:
+        for name in z.namelist():
+            parts = _safe_parts(name)
+            if not parts:
+                skipped += 1
+                continue
+            if any(_hit_protect(p) for p in parts[:-1]) or _hit_protect(parts[-1]):
+                skipped += 1
+                continue
+            ext = os.path.splitext(parts[-1])[1].lower()
+            if ext not in ALLOW_EXT:
+                skipped += 1
+                continue
+            tgt = os.path.abspath(os.path.join(root, *parts))
+            if not tgt.lower().startswith(root_l + os.sep):
+                skipped += 1
+                continue
+            if name.endswith("/"):
+                os.makedirs(tgt, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(tgt), exist_ok=True)
+            tmp = tgt + ".updtmp"
+            try:
+                with z.open(name) as src, open(tmp, "wb") as out:
+                    shutil.copyfileobj(src, out)
+                os.replace(tmp, tgt)
+                written.append(os.path.relpath(tgt, root))
+            except Exception:
+                try:
+                    os.remove(tmp)
+                except Exception:
+                    pass
+                raise
+    return written, skipped
+
+
+def syntax_check(root, rel_files):
+    """对写入的 .py 做语法自检；有错就中止更新（否则软件起不来）。"""
+    import py_compile
+    bad = []
+    for rel in rel_files:
+        try:
+            py_compile.compile(os.path.join(root, rel), doraise=True)
+        except Exception as e:
+            bad.append((rel, str(e)[:120]))
+    return bad
+
+
+def download(url, dest, timeout=120):
+    """下载更新包（支持 http/https 与本地文件路径）。"""
+    if url.startswith("file://"):
+        src = url[7:].replace("/", os.sep)
+        shutil.copy2(src, dest)
+        return dest
+    if not url.startswith(("http://", "https://")):
+        # 视作本地路径
+        if os.path.isfile(url):
+            shutil.copy2(url, dest)
+            return dest
+        raise ValueError("更新源地址无效：%s" % url)
+    req = urllib.request.Request(url, headers={"User-Agent": "DouyinCopyStudio/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(dest, "wb") as out:
+        shutil.copyfileobj(resp, out)
+    return dest
+
+
+def _backup_files(root, rel_files):
+    """备份将要被覆盖的文件，供更新失败时回滚。"""
+    backup = {}
+    tmpdir = tempfile.mkdtemp(prefix="dycs_bak_")
+    for rel in rel_files:
+        src = os.path.join(root, rel)
+        if os.path.isfile(src):
+            # 注意：Windows 上 relpath 返回反斜杠，两种分隔符都要处理
+            flat = rel.replace("/", "__").replace("\\", "__")
+            dst = os.path.join(tmpdir, flat)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+            backup[rel] = dst
+    return tmpdir, backup
+
+
+def _rollback(root, backup, tmpdir):
+    """更新失败：把原文件写回去。"""
+    for rel, bak in (backup or {}).items():
+        try:
+            dst = os.path.join(root, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(bak, dst)
+        except Exception:
+            pass
+    shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def apply_update(url, root=None, progress=None):
+    """执行更新。progress(percent, msg) 用于界面反馈。返回结果 dict。"""
+    # 默认写到「业务代码目录」——打包态就是 _internal/app，
+    # 覆盖那里的 .py / 模板 / 静态文件，重启后新代码才会真正生效。
+    root = root or code_root()
+    say = progress or (lambda p, m: None)
+
+    tmp = tempfile.mkdtemp(prefix="dycs_upd_")
+    zpath = os.path.join(tmp, "bundle.zip")
+    backup_dir = None
+    backup = {}
+    try:
+        say(5, "正在下载更新包…")
+        download(url, zpath)
+
+        with open(zpath, "rb") as fh:
+            magic = fh.read(2)
+        if magic != b"PK":
+            return {"ok": False, "phase": "error",
+                    "message": "更新源返回的不是 zip 更新包，请检查更新源地址"}
+
+        # 先看一眼包里有哪些文件，用于备份
+        with zipfile.ZipFile(zpath) as z:
+            names = z.namelist()
+        candidates = []
+        for name in names:
+            parts = _safe_parts(name)
+            if not parts or name.endswith("/"):
+                continue
+            if any(_hit_protect(p) for p in parts[:-1]) or _hit_protect(parts[-1]):
+                continue
+            if os.path.splitext(parts[-1])[1].lower() not in ALLOW_EXT:
+                continue
+            candidates.append(os.path.relpath(os.path.join(root, *parts), root))
+
+        backup_dir, backup = _backup_files(root, candidates)
+
+        say(35, "正在写入新文件…")
+        written, skipped = extract_bundle(zpath, root)
+        say(70, "已写入 %d 个文件（跳过 %d 个受保护项）…" % (len(written), skipped))
+
+        # 只对本次写入的 .py 做语法自检：有错就回滚，绝不让软件起不来
+        py_files = [w for w in written if w.lower().endswith(".py")]
+        bad = syntax_check(root, py_files)
+        if bad:
+            _rollback(root, backup, backup_dir)
+            backup_dir = None
+            return {"ok": False, "phase": "error",
+                    "message": "新代码有语法错误，已回滚并保留原版本：%s" % str(bad[:3])}
+
+        shutil.rmtree(backup_dir, ignore_errors=True)
+        backup_dir = None
+
+        # 记录已安装版本
+        ver = read_version(root).get("version", "")
+        save_update_config({"installed_version": ver,
+                            "last_update": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+        say(100, "更新完成，正在重启…")
+        return {"ok": True, "phase": "done", "written": len(written), "skipped": skipped,
+                "version": ver, "message": "已更新到 v%s" % ver}
+    except Exception as e:
+        if backup:
+            _rollback(root, backup, backup_dir or "")
+        return {"ok": False, "phase": "error", "message": "更新失败：%s" % e}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_update(update_url=None):
+    """检查更新。
+
+    update_url 指向 manifest.json 或 latest.zip：
+    - manifest.json → {"version": "1.1.0", "url": "...", "note": "..."}
+    - 直接 zip     → 从包内 VERSION 文件读版本
+    """
+    cfg = load_update_config()
+    url = update_url or cfg.get("update_url") or ""
+    code_ver = read_version().get("version", "1.0.0")
+    inst_ver = current_version()
+
+    if not url:
+        return {"ok": False, "has_update": False, "current": inst_ver,
+                "code_version": code_ver,
+                "message": "未配置更新源（可在设置中填写更新包地址）"}
+
+    tmp = tempfile.mkdtemp(prefix="dycs_chk_")
+    try:
+        # 先试 manifest.json
+        man = None
+        for cand in (url, url.rstrip("/") + "/manifest.json"):
+            if not cand.startswith(("http://", "https://")) and not os.path.isfile(cand):
+                continue
+            try:
+                p = os.path.join(tmp, "m.json")
+                download(cand, p, timeout=30)
+                with open(p, encoding="utf-8") as f:
+                    man = json.load(f)
+                manifest_url = cand
+                break
+            except Exception:
+                continue
+
+        remote_ver = ""
+        pkg_url = url
+        note = ""
+        if man:
+            remote_ver = str(man.get("version") or "")
+            pkg_ref = man.get("url") or "latest.zip"
+            note = man.get("note") or ""
+            if manifest_url.startswith(("http://", "https://")):
+                pkg_url = urllib.parse.urljoin(manifest_url, pkg_ref)
+            elif os.path.isabs(pkg_ref):
+                pkg_url = pkg_ref
+            else:
+                pkg_url = os.path.abspath(os.path.join(os.path.dirname(manifest_url), pkg_ref))
+        else:
+            # 直接下 zip 读 VERSION
+            p = os.path.join(tmp, "latest.zip")
+            download(url, p, timeout=60)
+            with zipfile.ZipFile(p) as z:
+                if "VERSION" in z.namelist():
+                    txt = z.read("VERSION").decode("utf-8", "ignore")
+                    for line in txt.splitlines():
+                        if line.startswith("version="):
+                            remote_ver = line.split("=", 1)[1].strip()
+                        elif line.startswith("note="):
+                            note = line.split("=", 1)[1].strip()
+
+        if not remote_ver:
+            return {"ok": False, "has_update": False, "current": inst_ver,
+                    "message": "未能从更新源读取版本号"}
+
+        has = _ver_newer(remote_ver, inst_ver)
+        return {"ok": True, "has_update": has, "current": inst_ver,
+                "remote_version": remote_ver, "note": note,
+                "package_url": pkg_url,
+                "message": ("发现新版本 v%s，点击「立即更新」" % remote_ver) if has
+                           else ("已是最新版本 v%s" % inst_ver)}
+    except Exception as e:
+        return {"ok": False, "has_update": False, "current": inst_ver,
+                "message": "检查更新失败：%s" % e}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _ver_newer(a, b):
+    """a 是否比 b 新。"""
+    def key(v):
+        try:
+            p = [int(x) for x in str(v).split(".")]
+            while len(p) < 3:
+                p.append(0)
+            return p[:3]
+        except Exception:
+            return [0, 0, 0]
+    return key(a) > key(b)
+
+
+def restart_app():
+    """重启软件（更新后调用）。"""
+    import subprocess
+    import sys
+    root = app_root()
+    exe = sys.executable if getattr(sys, "frozen", False) else ""
+    try:
+        if os.path.isfile(exe):
+            subprocess.Popen([exe], cwd=root)
+        else:
+            subprocess.Popen([sys.executable, os.path.join(root, "desktop.py")], cwd=root)
+    except Exception:
+        pass
