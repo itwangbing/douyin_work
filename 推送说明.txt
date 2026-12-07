@@ -1,0 +1,13 @@
+推送源码到 GitHub（在你已登录 GitHub 的电脑上执行）
+
+1. 进入本目录（github_push），用 Git 把仓库地址接上并推送：
+
+   git remote add origin https://github.com/itwangbing/douyin_work.git
+   git push -u origin main
+
+2. 如果提示需要登录，用你的 GitHub 账号登录即可（不要把令牌写进文件）。
+
+3. 推送成功后，打开 https://github.com/itwangbing/douyin_work 应能看到 19 个文件，
+   其中 version.json 的 version 为 1.0.0。
+
+以后每次修改代码：版本号 +1（改 version.json），重新提交并推送。

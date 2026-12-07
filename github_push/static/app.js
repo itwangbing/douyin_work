@@ -133,6 +133,20 @@ function renderCopyPrompts() {
     b.append(name, cnt);
     b.onclick = () => { CP.current = t.key; renderCopyPrompts(); };
     side.appendChild(b);
+    if (!t.builtin) {
+      const row = document.createElement('div');
+      row.className = 'cp-type-ops';
+      const bEdit = document.createElement('button');
+      bEdit.className = 'btn';
+      bEdit.textContent = '编辑';
+      bEdit.onclick = (e) => { e.stopPropagation(); openCopyTypeModal(t); };
+      const bDel = document.createElement('button');
+      bDel.className = 'btn';
+      bDel.textContent = '删除';
+      bDel.onclick = (e) => { e.stopPropagation(); deleteCopyType(t); };
+      row.append(bEdit, bDel);
+      side.appendChild(row);
+    }
   });
   renderCopyItems();
 }
@@ -258,19 +272,44 @@ async function saveCopyItemEdit() {
     setStatus('#cpEditStatus', e.message, 'err');
   }
 }
-function openCopyTypeModal() {
-  $('#cpTypeName').value = '';
-  $('#cpTypeGuide').value = '';
+let CP_TYPE_EDIT_KEY = '';
+function openCopyTypeModal(t) {
+  CP_TYPE_EDIT_KEY = t && t.key ? t.key : '';
+  $('#cpTypeName').value = t ? t.label : '';
+  $('#cpTypeGuide').value = t ? (t.guide || '') : '';
+  $('#cpTypeTitle').textContent = t ? '编辑文案类型' : '新增文案类型';
+  $('#cpTypeOk').textContent = t ? '保存' : '新增';
   setStatus('#cpTypeStatus', '');
   $('#cpTypeModal').classList.add('open');
+}
+async function deleteCopyType(t) {
+  const ok = await askConfirm('删除文案类型', '确定删除「' + t.label + '」及其下所有提示词吗？删除后不可恢复。', '删除');
+  if (!ok) return;
+  try {
+    const j = await api('/api/copy_prompts/type/' + t.key, { method: 'DELETE' });
+    CP.types = j.items || CP.types;
+    if (CP.current === t.key) CP.current = '';
+    renderCopyPrompts();
+    loadCopyTypeOptions();
+    toast(j.message || '已删除');
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 async function saveCopyType() {
   const label = $('#cpTypeName').value.trim();
   if (!label) { setStatus('#cpTypeStatus', '请填写文案类型名称', 'err'); return; }
+  const body = { label, guide: $('#cpTypeGuide').value.trim() };
   try {
-    const j = await postJSON('/api/copy_prompts/type', { label, guide: $('#cpTypeGuide').value.trim() });
+    let j;
+    if (CP_TYPE_EDIT_KEY) {
+      j = await postJSON('/api/copy_prompts/type/' + CP_TYPE_EDIT_KEY + '/edit', body);
+    } else {
+      j = await postJSON('/api/copy_prompts/type', body);
+      CP.current = (j.items[j.items.length - 1] || {}).key || CP.current;
+    }
     CP.types = j.items || CP.types;
-    CP.current = (CP.types[CP.types.length - 1] || {}).key || CP.current;
+    CP_TYPE_EDIT_KEY = '';
     $('#cpTypeModal').classList.remove('open');
     renderCopyPrompts();
     loadCopyTypeOptions();
@@ -2523,8 +2562,8 @@ $('#btnCheckUpdate').onclick = async () => {
     if (!r.ok) {
       $('#updStatus').textContent = '❌ ' + (r.message || '检查失败');
       $('#verRemote').textContent = '—';
-    } else if (r.has_update && r.package_url) {
-      checkedUpdate = { source, packageUrl: r.package_url };
+    } else if (r.has_update) {
+      checkedUpdate = { source, expectedVersion: r.remote_version };
       $('#updStatus').textContent = '🎉 ' + r.message;
       $('#verRemote').textContent = 'v' + r.remote_version;
       $('#btnApplyUpdate').disabled = false;
@@ -2557,7 +2596,7 @@ $('#btnApplyUpdate').onclick = async () => {
     if (w < 85) $('#updBar').style.width = (w + 7) + '%';
   }, 700);
   try {
-    const j = await postJSON('/api/version/apply', { update_url: checkedUpdate.packageUrl });
+    const j = await postJSON('/api/version/apply', { expected_version: checkedUpdate.expectedVersion });
     const r = j.result || {};
     clearInterval(timer);
     if (r.ok) {

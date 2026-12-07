@@ -1,4 +1,30 @@
 {
-  "version": "1.0.0",
-  "changes": []
+  "version": "1.0.1",
+  "changes": [
+    {
+      "n": 1,
+      "date": "2026-12-07",
+      "desc": "新增文案类型的编辑与删除；检查更新改为GitHub差异更新"
+    }
+  ],
+  "files": {
+    "app.py": "28e3a4b854acc4dd1b5b3309b5250bd1059ea460173c48e214630ff9ace14603",
+    "core/__init__.py": "8b084a9f378124b2b1a51563bf3c22444eb7ff33692017da28b2136ae56987ed",
+    "core/ai_engine.py": "f510e6b4dc93182e5a840152327d566eaec77e962c8e4c2f8563a37712a30160",
+    "core/basic_auth.py": "932be6d440116419f983dc34bde92d22b726ec1eea128ee09b36103e8f60e2c4",
+    "core/browser_cdp.py": "9e79877a0c4a8501447c75bc7ec0d301703f7b5dc9b1d55ad3f388e34ff55194",
+    "core/doubao.py": "b53c6a4aaa11adab59e522ffd161bc4cc828ffbc4c43a161151b509a9d73a900",
+    "core/doubao_web.py": "5adc7046c9c82dd52dd737b08cd8578b37d02b211c3384345aba1614582134b3",
+    "core/douyin.py": "5a4fa188db3cd54868b7fcb0ef44c77d3fd4541613ada5f55688a9b7cb1ff0f8",
+    "core/env_check.py": "99502c53d92a583bea1176e10f03526f79d6616ac43cf120dfed795d533ccca6",
+    "core/materials.py": "2dc068587fb9c9c59f7c4af07b278633ade4a32f209dc5793a369c9db58a8786",
+    "core/parser.py": "b10db04d03f90529b5e44568c5c031e2e47dc672ccda1dfc91496c0cf0bad352",
+    "core/store.py": "b1e484b53b32d29bdc192aed66cab87c80e889f7018bd3e913b0f5cee92b2298",
+    "core/updater.py": "b0011027a0ee63a26b7d96248fab7431816dd0b53fb69da8c492767418fe0472",
+    "desktop.py": "48caca067c6a1546527c7c4e5e036909af07c0b7ecdbdd0285a97de1b9efef8a",
+    "launcher.py": "5c28b923503e94edd027dacd87b854442c2be7a59eadaee12d522978d58e4682",
+    "static/app.js": "f77a260eea38781f199f298c494f242c60b53cc0bd22f165d879083c6e79d432",
+    "static/style.css": "0ba80f9b1db44043911d5d4235f52daff71074fd4fa1b2bf2044a4d85164190c",
+    "templates/index.html": "ac04f0352c78e3a806100bd72cb904889c8748020ccad002f6b57236a4e3425c"
+  }
 }

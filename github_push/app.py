@@ -91,12 +91,8 @@ def api_version():
 @app.route("/api/version/check", methods=["POST"])
 def api_check_update():
     """检查更新。"""
-    d = request.get_json(force=True, silent=True) or {}
-    url = (d.get("update_url") or "").strip()
-    if url:
-        updater.save_update_config({"update_url": url})
     try:
-        res = updater.check_update(url or None)
+        res = updater.check_github_update()
     except Exception as e:
         res = {"ok": False, "has_update": False, "message": "检查更新失败：%s" % e}
     return ok(result=res)
@@ -104,13 +100,11 @@ def api_check_update():
 
 @app.route("/api/version/apply", methods=["POST"])
 def api_apply_update():
-    """立即更新：下载 → 安全解压 → 语法自检 → 记版本 → 重启。"""
+    """立即更新：核对版本号 → 只更新有变化的文件 → 语法自检 → 记版本 → 重启。"""
     d = request.get_json(force=True, silent=True) or {}
-    url = (d.get("update_url") or "").strip() or updater.load_update_config().get("update_url", "")
-    if not url:
-        return fail("未配置更新源地址")
+    expected = (d.get("expected_version") or "").strip() or None
     try:
-        res = updater.apply_update(url)
+        res = updater.apply_github_update(expected_version=expected)
     except Exception as e:
         res = {"ok": False, "phase": "error", "message": "更新失败：%s" % e}
     if res.get("ok"):
@@ -133,7 +127,7 @@ def api_set_update_source():
 
 @app.route("/api/version/bump", methods=["POST"])
 def api_bump_version():
-    """记录一次修改并推进版本（每 10 次进 1）。"""
+    """记录一次修改并推进版本（每次修改修订号 +1）。"""
     d = request.get_json(force=True, silent=True) or {}
     desc = (d.get("desc") or "").strip()
     if not desc:
@@ -835,6 +829,26 @@ def api_copy_prompt_add_type():
     customs.append({"key": key, "label": label, "guide": guide[:4000]})
     store.save_custom_copy_types(customs)
     return _copy_types_result("已新增文案类型")
+
+
+@app.route("/api/copy_prompts/type/<key>/edit", methods=["POST"])
+def api_copy_prompt_edit_type(key):
+    """编辑用户新增的文案类型的名称与写作要求（内置类型不可改）。"""
+    d = request.get_json(force=True, silent=True) or {}
+    label = str(d.get("label", "")).strip()
+    guide = str(d.get("guide", "")).strip()
+    if not label:
+        return fail("请填写文案类型名称")
+    if len(label) > 20:
+        return fail("类型名称过长（上限 20 字）")
+    customs = store.get_custom_copy_types()
+    hit = [t for t in customs if isinstance(t, dict) and t.get("key") == key]
+    if not hit:
+        return fail("只能编辑自定义文案类型")
+    hit[0]["label"] = label
+    hit[0]["guide"] = guide[:4000]
+    store.save_custom_copy_types(customs)
+    return _copy_types_result("已保存文案类型")
 
 
 @app.route("/api/copy_prompts/type/<key>", methods=["DELETE"])

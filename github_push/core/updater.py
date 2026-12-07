@@ -26,6 +26,7 @@
 """
 import datetime
 import fnmatch
+import hashlib
 import json
 import os
 import shutil
@@ -323,8 +324,8 @@ def _rollback(root, backup, tmpdir):
     shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def apply_update(url, root=None, progress=None):
-    """执行更新。progress(percent, msg) 用于界面反馈。返回结果 dict。"""
+def _legacy_apply_update(url, root=None, progress=None):
+    """旧版 zip 更新（已由 GitHub 差异更新取代，保留备用）。"""
     # 默认写到「业务代码目录」——打包态就是 _internal/app，
     # 覆盖那里的 .py / 模板 / 静态文件，重启后新代码才会真正生效。
     root = root or code_root()
@@ -479,6 +480,166 @@ def _ver_newer(a, b):
         except Exception:
             return [0, 0, 0]
     return key(a) > key(b)
+
+
+# ============================================================ GitHub 源码库检查更新（差异更新）
+# 源码库：https://github.com/itwangbing/douyin_work 的 github_push/ 目录。
+# 远端 version.json 结构：
+#   {"version": "1.0.10", "changes": [...], "files": {"core/updater.py": "<sha256>", ...}}
+# files 不含 version.json 本身（它由更新流程写入）。
+GITHUB_RAW_BASE = "https://raw.githubusercontent.com/itwangbing/douyin_work/main/github_push/"
+REMOTE_VERSION_URL = GITHUB_RAW_BASE + "version.json"
+
+
+def _http_get(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "DouyinCopyStudio/1.0",
+                                               "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def fetch_remote_manifest():
+    """读取 GitHub 上的 version.json（加时间参数绕过 raw 缓存）。"""
+    import time
+    raw = _http_get(REMOTE_VERSION_URL + "?t=" + str(int(time.time())))
+    d = json.loads(raw.decode("utf-8"))
+    if not d.get("version") or not isinstance(d.get("files"), dict):
+        raise ValueError("远端 version.json 格式不正确")
+    return d
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _allowed_rel(rel):
+    """相对路径是否允许更新：安全、非保护、类型在白名单内。"""
+    parts = _safe_parts(rel)
+    if not parts:
+        return None
+    if any(_hit_protect(p) for p in parts):
+        return None
+    if os.path.splitext(parts[-1])[1].lower() not in ALLOW_EXT:
+        return None
+    return parts
+
+
+def diff_files(root, manifest):
+    """只返回本地缺失或哈希不同的文件（相对路径列表）。"""
+    changed = []
+    for rel, want in (manifest.get("files") or {}).items():
+        parts = _allowed_rel(rel)
+        if not parts:
+            continue
+        local = os.path.join(root, *parts)
+        if not os.path.isfile(local) or file_sha256(local) != str(want).lower():
+            changed.append(rel)
+    return changed
+
+
+def check_github_update():
+    """检查更新：读远端版本号，只有比本机新才列出差异文件。"""
+    inst = current_version()
+    try:
+        man = fetch_remote_manifest()
+    except Exception as e:
+        return {"ok": False, "has_update": False, "current": inst,
+                "message": "检查更新失败，无法读取源码库版本：%s" % e}
+    remote = str(man["version"])
+    has = _ver_newer(remote, inst)
+    changed = diff_files(code_root(), man) if has else []
+    return {"ok": True, "has_update": has, "current": inst,
+            "remote_version": remote, "changed_files": changed,
+            "message": ("发现新版本 v%s，共 %d 个文件有变化，点击「立即更新」"
+                        % (remote, len(changed))) if has
+                       else ("已是最新版本 v%s" % inst)}
+
+
+def apply_github_update(expected_version=None, progress=None):
+    """立即更新：核对版本号 → 只下载有变化的文件 → 校验哈希 → 写入 → 语法自检。
+
+    expected_version：检查更新时看到的版本号。远端版本若已变化，要求重新检查，
+    避免按旧清单更新。数据目录与受保护文件不会被写入。
+    """
+    say = progress or (lambda p, m: None)
+    root = code_root()
+    tmp = tempfile.mkdtemp(prefix="dycs_gh_")
+    backup_dir = tempfile.mkdtemp(prefix="dycs_gh_bak_")
+    written = []
+    backup = {}
+    try:
+        say(3, "核对源码库版本…")
+        man = fetch_remote_manifest()
+        remote = str(man["version"])
+        if expected_version and remote != str(expected_version):
+            return {"ok": False, "phase": "error",
+                    "message": "源码库版本已变为 v%s，与检查时的 v%s 不一致，请重新检查更新"
+                               % (remote, expected_version)}
+        inst = current_version()
+        if not _ver_newer(remote, inst):
+            return {"ok": False, "phase": "error", "has_update": False,
+                    "message": "当前已是最新版本 v%s，无需更新" % inst}
+
+        changed = diff_files(root, man)
+        downloaded = {}
+        for i, rel in enumerate(changed):
+            say(5 + int(60 * i / max(len(changed), 1)),
+                "下载 %s（%d/%d）" % (rel, i + 1, len(changed)))
+            data = _http_get(GITHUB_RAW_BASE + urllib.parse.quote(rel, safe="/"))
+            if hashlib.sha256(data).hexdigest() != str(man["files"][rel]).lower():
+                raise ValueError("文件校验失败（哈希不一致）：%s" % rel)
+            p = os.path.join(tmp, str(i))
+            with open(p, "wb") as f:
+                f.write(data)
+            downloaded[rel] = p
+
+        # 备份将被覆盖的文件，失败时回滚
+        for i, rel in enumerate(changed):
+            local = os.path.join(root, *_allowed_rel(rel))
+            if os.path.isfile(local):
+                bak = os.path.join(backup_dir, str(i))
+                shutil.copy2(local, bak)
+                backup[rel] = bak
+
+        say(75, "写入新文件…")
+        for rel in changed:
+            tgt = os.path.join(root, *_allowed_rel(rel))
+            os.makedirs(os.path.dirname(tgt), exist_ok=True)
+            shutil.copyfile(downloaded[rel], tgt + ".updtmp")
+            os.replace(tgt + ".updtmp", tgt)
+            written.append(rel)
+
+        bad = syntax_check(root, [r for r in written if r.lower().endswith(".py")])
+        if bad:
+            raise RuntimeError("新代码有语法错误：%s" % str(bad[:3]))
+
+        write_version(man, root)  # 同步本地 version.json（与源码库一致）
+        save_update_config({"installed_version": remote,
+                            "last_update": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+        say(100, "更新完成，正在重启…")
+        return {"ok": True, "phase": "done", "version": remote, "updated": len(changed),
+                "message": "已更新到 v%s（更新 %d 个文件）" % (remote, len(changed))}
+    except Exception as e:
+        # 回滚：已备份的恢复原文件；新增的文件删除
+        for rel in written:
+            if rel in backup:
+                try:
+                    shutil.copy2(backup[rel], os.path.join(root, *_allowed_rel(rel)))
+                except Exception:
+                    pass
+            else:
+                try:
+                    os.remove(os.path.join(root, *_allowed_rel(rel)))
+                except Exception:
+                    pass
+        return {"ok": False, "phase": "error", "message": "更新失败，已回滚：%s" % e}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(backup_dir, ignore_errors=True)
 
 
 def restart_app():
