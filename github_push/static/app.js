@@ -2538,7 +2538,6 @@ async function loadVersion() {
       <div>· 上次更新：${esc(j.last_update || '从未更新')}</div>`;
   } catch (e) { toast('读取版本信息失败：' + e.message, true); }
 }
-let checkedUpdate = null;
 const GITHUB_UPDATE_SOURCE = 'https://raw.githubusercontent.com/itwangbing/douyin_work/main/github_push/version.json';
 $('#btnEditUpdUrl').onclick = () => {
   const inp = $('#updUrl');
@@ -2546,47 +2545,48 @@ $('#btnEditUpdUrl').onclick = () => {
   $('#btnEditUpdUrl').textContent = inp.readOnly ? '✏️ 编辑' : '🔒 锁定';
   if (!inp.readOnly) inp.focus();
 };
-$('#updUrl').addEventListener('input', () => {
-  checkedUpdate = null;
-  $('#btnApplyUpdate').disabled = true;
-});
 $('#btnCheckUpdate').onclick = async () => {
   const btn = $('#btnCheckUpdate');
   btn.disabled = true;
-  $('#updStatus').textContent = '刷新中…';
+  $('#updStatus').textContent = '检查中…';
+  $('#updBar').style.width = '30%';
   try {
-    // 先保存当前更新源（若用户编辑过），再整体重新加载软件界面与数据
     const source = $('#updUrl').value.trim() || GITHUB_UPDATE_SOURCE;
     await postJSON('/api/version/source', { update_url: source });
-    toast('正在刷新软件…');
-    setTimeout(() => location.reload(), 300);
+    const j = await postJSON('/api/version/check', { update_url: source });
+    const r = j.result || {};
+    $('#updBar').style.width = '100%';
+    if (!r.ok) {
+      $('#updStatus').textContent = '❌ ' + (r.message || '检查失败');
+      $('#verRemote').textContent = '—';
+      return;
+    }
+    $('#verRemote').textContent = 'v' + r.remote_version;
+    if (!r.has_update) {
+      $('#updStatus').textContent = '✅ ' + (r.message || '已是最新');
+      toast('已是最新版本');
+      return;
+    }
+    // 版本不一致：直接更新（已核对版本号，更新源与检查时一致）
+    $('#updStatus').textContent = '🎉 发现新版本 v' + r.remote_version + '，正在更新…';
+    toast('发现新版本 v' + r.remote_version + '，正在更新');
+    await runUpdate(r.remote_version);
   } catch (e) {
     $('#updStatus').textContent = '❌ ' + e.message;
-    btn.disabled = false;
-  }
+    $('#updBar').style.width = '0%';
+  } finally { btn.disabled = false; }
 };
-
-$('#btnApplyUpdate').onclick = async () => {
-  const btn = $('#btnApplyUpdate');
-  if (!checkedUpdate || checkedUpdate.source !== $('#updUrl').value.trim()) {
-    btn.disabled = true;
-    toast('请先检查更新', true);
-    return;
-  }
-  if (!confirm('将下载并覆盖安装新版本。\n你的数据（授权、选题、资料、文案库）不会受影响。\n\n继续吗？')) return;
-  btn.disabled = true;
+async function runUpdate(expectedVersion) {
   $('#updBar').style.width = '10%';
-  $('#updStatus').textContent = '正在更新…';
   const timer = setInterval(() => {
     const w = parseFloat($('#updBar').style.width || '10');
     if (w < 85) $('#updBar').style.width = (w + 7) + '%';
   }, 700);
   try {
-    const j = await postJSON('/api/version/apply', { expected_version: checkedUpdate.expectedVersion });
+    const j = await postJSON('/api/version/apply', { expected_version: expectedVersion });
     const r = j.result || {};
     clearInterval(timer);
     if (r.ok) {
-      checkedUpdate = null;
       $('#updBar').style.width = '100%';
       $('#updStatus').textContent = '✅ ' + (r.message || '更新完成，软件即将重启');
       toast('更新完成，软件即将重启');
@@ -2600,9 +2600,9 @@ $('#btnApplyUpdate').onclick = async () => {
     clearInterval(timer);
     $('#updStatus').textContent = '❌ ' + e.message;
     $('#updBar').style.width = '0%';
-    toast(e.message, true);
-  } finally { btn.disabled = !checkedUpdate || checkedUpdate.source !== $('#updUrl').value.trim(); }
-};
+  }
+}
+
 
 /* ---------------------------------------------- ⑦ 文件管理 */
 async function loadFiles() {
