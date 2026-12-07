@@ -678,6 +678,7 @@ tr:hover td { background: color-mix(in srgb, var(--accent-soft) 35%, transparent
 .cp-type:hover { background:#fff0f3; }
 .cp-type.active { background:#ff7a92; color:#fff; font-weight:700; }
 .cp-type small { opacity:.8; }
+#updUrl[readonly] { opacity:.7; cursor:not-allowed; background:rgba(0,0,0,.03); }
 .cp-type-ops { display:flex; gap:6px; justify-content:flex-end; margin:-2px 4px 4px; }
 .cp-type-ops .btn { padding:2px 10px; font-size:12px; }
 .cp-main { min-width:0; width:100%; }

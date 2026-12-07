@@ -2539,47 +2539,33 @@ async function loadVersion() {
   } catch (e) { toast('读取版本信息失败：' + e.message, true); }
 }
 let checkedUpdate = null;
+const GITHUB_UPDATE_SOURCE = 'https://raw.githubusercontent.com/itwangbing/douyin_work/main/github_push/version.json';
+$('#btnEditUpdUrl').onclick = () => {
+  const inp = $('#updUrl');
+  inp.readOnly = !inp.readOnly;
+  $('#btnEditUpdUrl').textContent = inp.readOnly ? '✏️ 编辑' : '🔒 锁定';
+  if (!inp.readOnly) inp.focus();
+};
 $('#updUrl').addEventListener('input', () => {
   checkedUpdate = null;
   $('#btnApplyUpdate').disabled = true;
 });
 $('#btnCheckUpdate').onclick = async () => {
   const btn = $('#btnCheckUpdate');
-  checkedUpdate = null;
-  $('#btnApplyUpdate').disabled = true;
   btn.disabled = true;
-  $('#updStatus').textContent = '检查中…';
-  $('#updBar').style.width = '30%';
+  $('#updStatus').textContent = '刷新中…';
   try {
-    const source = $('#updUrl').value.trim();
-    const j = await postJSON('/api/version/check', { update_url: source });
-    const r = j.result || {};
-    if ($('#updUrl').value.trim() !== source) {
-      $('#updStatus').textContent = '更新源已更改，请重新检查';
-      return;
-    }
-    $('#updBar').style.width = '100%';
-    if (!r.ok) {
-      $('#updStatus').textContent = '❌ ' + (r.message || '检查失败');
-      $('#verRemote').textContent = '—';
-    } else if (r.has_update) {
-      checkedUpdate = { source, expectedVersion: r.remote_version };
-      $('#updStatus').textContent = '🎉 ' + r.message;
-      $('#verRemote').textContent = 'v' + r.remote_version;
-      $('#btnApplyUpdate').disabled = false;
-      toast('发现新版本 v' + r.remote_version);
-    } else if (r.has_update) {
-      $('#updStatus').textContent = '检查失败：更新源未提供更新包地址';
-    } else {
-      $('#updStatus').textContent = '✅ ' + (r.message || '已是最新');
-      $('#verRemote').textContent = 'v' + (r.current || '');
-      toast('已是最新版本');
-    }
+    // 先保存当前更新源（若用户编辑过），再整体重新加载软件界面与数据
+    const source = $('#updUrl').value.trim() || GITHUB_UPDATE_SOURCE;
+    await postJSON('/api/version/source', { update_url: source });
+    toast('正在刷新软件…');
+    setTimeout(() => location.reload(), 300);
   } catch (e) {
     $('#updStatus').textContent = '❌ ' + e.message;
-    $('#updBar').style.width = '0%';
-  } finally { btn.disabled = false; }
+    btn.disabled = false;
+  }
 };
+
 $('#btnApplyUpdate').onclick = async () => {
   const btn = $('#btnApplyUpdate');
   if (!checkedUpdate || checkedUpdate.source !== $('#updUrl').value.trim()) {

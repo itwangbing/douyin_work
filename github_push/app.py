@@ -82,7 +82,7 @@ def api_version():
         code_version=meta.get("version", "1.0.0"),
         installed_version=updater.current_version(),
         changes=meta.get("changes", []),
-        update_url=cfg.get("update_url", ""),
+        update_url=cfg.get("update_url") or updater.GITHUB_UPDATE_SOURCE,
         last_update=cfg.get("last_update", ""),
         data_dir=store.DATA_DIR,
     )

@@ -489,13 +489,23 @@ def _ver_newer(a, b):
 # files 不含 version.json 本身（它由更新流程写入）。
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/itwangbing/douyin_work/main/github_push/"
 REMOTE_VERSION_URL = GITHUB_RAW_BASE + "version.json"
+GITHUB_UPDATE_SOURCE = REMOTE_VERSION_URL  # 默认更新源，界面只读，点「编辑」才能改
 
 
-def _http_get(url, timeout=30):
-    req = urllib.request.Request(url, headers={"User-Agent": "DouyinCopyStudio/1.0",
-                                               "Cache-Control": "no-cache"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+def _http_get(url, timeout=30, retries=3):
+    """GET 请求；网络层断开时重试，避免偶发的 Remote end closed 直接失败。"""
+    import time
+    last = None
+    for i in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "DouyinCopyStudio/1.0",
+                                                       "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except Exception as e:
+            last = e
+            time.sleep(1.5 * (i + 1))
+    raise last
 
 
 def fetch_remote_manifest():
