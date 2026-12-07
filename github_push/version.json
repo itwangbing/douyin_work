@@ -1,5 +1,5 @@
 {
-  "version": "1.0.6",
+  "version": "1.0.7",
   "changes": [
     {
       "n": 1,
@@ -30,6 +30,11 @@
       "n": 6,
       "date": "2026-12-07",
       "desc": "设置里检查更新改为自动比对GitHub版本并直接更新，移除旧的立即更新按钮"
+    },
+    {
+      "n": 7,
+      "date": "2026-12-07",
+      "desc": "启动时自动检查GitHub版本，不一致则弹出设置窗口提示立即更新；检查更新按钮恢复"
     }
   ],
   "files": {
@@ -48,8 +53,8 @@
     "core/updater.py": "9e83b7b58d6af1425643950326ec3fe1602b75a0cac7e0eb4aefd817b1c36273",
     "desktop.py": "d6f0518679572465bee4bb6a1a5cc8fc8a3c925a47cff285f49bdc3f882996ad",
     "launcher.py": "5c28b923503e94edd027dacd87b854442c2be7a59eadaee12d522978d58e4682",
-    "static/app.js": "76a02e99521de0fe5575d7d8ed694d431b78626557028ea4e97686511b4865ea",
+    "static/app.js": "17ec45b8605351e5d96dbbb241231997c4c91bc551f0ec39aae1e98bce63bb86",
     "static/style.css": "085b08d6fb7d9d3544c5c1a55a25ac6eab041989eab95c4c063cd3548bde7529",
-    "templates/index.html": "e3832757110abc1c500753812ee9a355a59814ef0a9cbdaf579da648f48effcb"
+    "templates/index.html": "27187ecbe92693e44a9dbc21087d34071ffed1d7608a88ec0ffb69707333a2ee"
   }
 }

@@ -2576,6 +2576,30 @@ $('#btnCheckUpdate').onclick = async () => {
     $('#updBar').style.width = '0%';
   } finally { btn.disabled = false; }
 };
+// 启动时自动检查：远端版本与本地不同则弹出设置窗口，等待用户点「立即更新」
+let startupRemoteVersion = null;
+async function startupUpdateCheck() {
+  try {
+    const source = GITHUB_UPDATE_SOURCE;
+    const j = await postJSON('/api/version/check', { update_url: source });
+    const r = j.result || {};
+    if (!r.ok || !r.has_update) return;
+    startupRemoteVersion = r.remote_version;
+    openSettings();
+    $('#verRemote').textContent = 'v' + r.remote_version;
+    $('#updStatus').textContent = '🎉 发现新版本 v' + r.remote_version + '，请点击「⬇️ 立即更新」完成更新';
+    $('#btnApplyUpdate').style.display = '';
+    $('#btnApplyUpdate').disabled = false;
+  } catch (e) { /* 启动检查失败不打扰用户 */ }
+}
+$('#btnApplyUpdate').onclick = async () => {
+  if (!startupRemoteVersion) { toast('请先点击「检查更新」', true); return; }
+  if (!confirm('将下载并覆盖安装新版本 v' + startupRemoteVersion + '。\n你的数据（授权、选题、资料、文案库）不会受影响。\n\n继续吗？')) return;
+  $('#btnApplyUpdate').disabled = true;
+  await runUpdate(startupRemoteVersion);
+};
+setTimeout(startupUpdateCheck, 1500);
+
 async function runUpdate(expectedVersion) {
   $('#updBar').style.width = '10%';
   const timer = setInterval(() => {
