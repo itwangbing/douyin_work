@@ -1,5 +1,5 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "changes": [
     {
       "n": 1,
@@ -20,6 +20,11 @@
       "n": 4,
       "date": "2026-12-07",
       "desc": "左下角检查更新改为刷新软件（重新加载页面并保持当前页签）"
+    },
+    {
+      "n": 5,
+      "date": "2026-12-07",
+      "desc": "左下角刷新软件；更新源默认GitHub地址；打包新版exe"
     }
   ],
   "files": {
@@ -38,7 +43,7 @@
     "core/updater.py": "9e83b7b58d6af1425643950326ec3fe1602b75a0cac7e0eb4aefd817b1c36273",
     "desktop.py": "d6f0518679572465bee4bb6a1a5cc8fc8a3c925a47cff285f49bdc3f882996ad",
     "launcher.py": "5c28b923503e94edd027dacd87b854442c2be7a59eadaee12d522978d58e4682",
-    "static/app.js": "ba2f22964b00c08676d1c7275d56ee726b94be3207ff5b52ac598e96aa3e69c5",
+    "static/app.js": "76eaac4ced0bf09ac626fead9c81028f5501d9abf82c14a0dad2f16a9f7b40e6",
     "static/style.css": "085b08d6fb7d9d3544c5c1a55a25ac6eab041989eab95c4c063cd3548bde7529",
     "templates/index.html": "683284a490ba18764230b0ef8c23639da6642faa71b13611e617ea1358c93db0"
   }

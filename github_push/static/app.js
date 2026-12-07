@@ -2526,7 +2526,7 @@ async function loadVersion() {
     const j = await api('/api/version');
     $('#verCurrent').textContent = 'v' + (j.installed_version || j.code_version);
     $('#verRemote').textContent = j.code_version ? 'v' + j.code_version : '—';
-    $('#updUrl').value = j.update_url || '';
+    $('#updUrl').value = j.update_url || GITHUB_UPDATE_SOURCE;
     const ch = j.changes || [];
     $('#verChanges').innerHTML = ch.length
       ? ch.slice().reverse().map(c => `<div>· <b>v${c.n}</b>（${c.date}）${esc(c.desc || '')}</div>`).join('')
