@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.0.3",
   "changes": [
     {
       "n": 1,
@@ -10,6 +10,11 @@
       "n": 2,
       "date": "2026-12-07",
       "desc": "将更新源默认设为GitHub地址（编辑才能改）；检查更新按钮改为刷新软件"
+    },
+    {
+      "n": 3,
+      "date": "2026-12-07",
+      "desc": "设置里新增软件风格切换；更新源仍只读"
     }
   ],
   "files": {
@@ -30,6 +35,6 @@
     "launcher.py": "5c28b923503e94edd027dacd87b854442c2be7a59eadaee12d522978d58e4682",
     "static/app.js": "ba2f22964b00c08676d1c7275d56ee726b94be3207ff5b52ac598e96aa3e69c5",
     "static/style.css": "085b08d6fb7d9d3544c5c1a55a25ac6eab041989eab95c4c063cd3548bde7529",
-    "templates/index.html": "85d133bcae3976a22a9ea43e67b26ba0446e5a0c5a8858b328ad761ff188e8c5"
+    "templates/index.html": "683284a490ba18764230b0ef8c23639da6642faa71b13611e617ea1358c93db0"
   }
 }
