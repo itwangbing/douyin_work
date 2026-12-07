@@ -239,9 +239,9 @@ class MainWindow(QMainWindow):
             self.nav_group.append((key, btn))
 
         side_lay.addStretch(1)
-        self.btn_update = QPushButton("⬆️ 检查更新")
+        self.btn_update = QPushButton("🔄 刷新软件")
         self.btn_update.setObjectName("nav")
-        self.btn_update.clicked.connect(self.show_update_info)
+        self.btn_update.clicked.connect(self.refresh_software)
         side_lay.addWidget(self.btn_update)
 
         root.addWidget(side)
@@ -292,6 +292,16 @@ class MainWindow(QMainWindow):
 
     def _app_base_url(self):
         return "http://127.0.0.1:%d/" % self.port
+
+    def refresh_software(self):
+        """刷新软件：重新加载右侧功能页面（数据从本地服务重新读取），保持当前所在页签。"""
+        current = None
+        for k, btn in self.nav_group:
+            if btn.isChecked():
+                current = k
+        self.app_view.reload()
+        if current:
+            self.switch(current)
 
     def show_update_info(self):
         """检查更新：暂时在右侧打开功能主页，不触发登录。"""
