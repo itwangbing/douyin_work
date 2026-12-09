@@ -95,6 +95,7 @@ const PAGE_LOADERS = {
   materials: () => loadMaterials(),
   files: () => loadFiles(),
   prompts: () => loadCopyPrompts(),
+  cover: () => loadCoverPage(),
 };
 window.showPage = function (key) {
   // 切换页面时关闭所有弹窗（确认框、回收站、编辑框等）
@@ -2526,6 +2527,7 @@ async function loadVersion() {
     const j = await api('/api/version');
     $('#verCurrent').textContent = 'v' + (j.installed_version || j.code_version);
     $('#verRemote').textContent = j.code_version ? 'v' + j.code_version : '—';
+    setTopVer(j.installed_version || j.code_version, null);
     $('#updUrl').value = j.update_url || GITHUB_UPDATE_SOURCE;
     const ch = j.changes || [];
     $('#verChanges').innerHTML = ch.length
@@ -2562,15 +2564,19 @@ $('#btnCheckUpdate').onclick = async () => {
       return;
     }
     $('#verRemote').textContent = 'v' + r.remote_version;
+    setTopVer(r.current, r.remote_version);
     if (!r.has_update) {
       $('#updStatus').textContent = '✅ ' + (r.message || '已是最新');
+      $('#btnApplyUpdate').style.display = 'none';
       toast('已是最新版本');
       return;
     }
-    // 版本不一致：直接更新（已核对版本号，更新源与检查时一致）
-    $('#updStatus').textContent = '🎉 发现新版本 v' + r.remote_version + '，正在更新…';
-    toast('发现新版本 v' + r.remote_version + '，正在更新');
-    await runUpdate(r.remote_version);
+    // 发现新版本：显示「立即更新」按钮，由用户手动点击
+    startupRemoteVersion = r.remote_version;
+    $('#updStatus').textContent = '🎉 发现新版本 v' + r.remote_version + '，请点击「⬇️ 立即更新」完成更新';
+    $('#btnApplyUpdate').style.display = '';
+    $('#btnApplyUpdate').disabled = false;
+    toast('发现新版本 v' + r.remote_version);
   } catch (e) {
     $('#updStatus').textContent = '❌ ' + e.message;
     $('#updBar').style.width = '0%';
@@ -2578,12 +2584,20 @@ $('#btnCheckUpdate').onclick = async () => {
 };
 // 启动时自动检查：远端版本与本地不同则弹出设置窗口，等待用户点「立即更新」
 let startupRemoteVersion = null;
+function setTopVer(local, remote) {
+  const el = $('#topVer');
+  if (!el) return;
+  let t = local ? '当前 v' + local : '';
+  if (remote) t += (local && remote !== local ? '  ·  最新 v' + remote : '  ·  已是最新');
+  el.textContent = t;
+}
 async function startupUpdateCheck() {
   try {
     const source = GITHUB_UPDATE_SOURCE;
     const j = await postJSON('/api/version/check', { update_url: source });
     const r = j.result || {};
-    if (!r.ok || !r.has_update) return;
+    if (r.ok && r.remote_version) setTopVer(r.current, r.remote_version);
+    if (!r.ok || !r.remote_version || r.remote_version === r.current) return;
     startupRemoteVersion = r.remote_version;
     openSettings();
     $('#verRemote').textContent = 'v' + r.remote_version;
@@ -2685,3 +2699,143 @@ window.addEventListener('hashchange', () => {
   const key = (location.hash || '').replace('#', '');
   if (key && $('#page-' + key)) window.showPage(key);
 });
+
+/* ---------------------------------------------- AI封面生成 */
+let COVER_FILE = null;
+let COVER_POLL = null;
+let COVER_LAST_DATA_URL = '';
+async function loadCoverPage() {
+  try {
+    const s = await api('/api/cover/styles');
+    const sel = $('#coverStyle');
+    if (sel && !sel.options.length) {
+      sel.innerHTML = (s.styles || []).map(x => `<option value="${esc(x.key)}">${esc(x.label)}：${esc(x.desc)}</option>`).join('');
+    }
+    const d = await api('/api/drafts');
+    COVER_DRAFTS = (d.drafts || []).map(x => {
+      const r = x.result || {}, t = x.topic || {};
+      return { id: x.id, title: (r.douyin && r.douyin.title) || t.dy_title || '（未命名）' };
+    });
+    renderCoverDraftList();
+  } catch (e) { toast(e.message, true); }
+}
+let COVER_DRAFTS = [];
+let COVER_LIST_OPEN = true;
+function renderCoverDraftList() {
+  const kw = ($('#coverDraftSearch').value || '').trim().toLowerCase();
+  const picked = $('#coverDraft').value;
+  const list = COVER_DRAFTS.filter(x => !kw || x.title.toLowerCase().includes(kw));
+  const box = $('#coverDraftList');
+  box.hidden = !COVER_LIST_OPEN;
+  if (!COVER_DRAFTS.length) {
+    box.innerHTML = '<p class="muted">文案库里还没有文案</p>';
+  } else if (!list.length) {
+    box.innerHTML = '<p class="muted">没有匹配的文案标题</p>';
+  } else {
+    box.innerHTML = list.map(x => `<div class="cover-draft-item${x.id === picked ? ' active' : ''}" data-id="${esc(x.id)}">${esc(x.title)}</div>`).join('');
+  }
+  const cur = COVER_DRAFTS.find(x => x.id === picked);
+  $('#coverDraftPicked').textContent = cur ? '已选择：' + cur.title : '';
+  $('#coverDraftReselect').hidden = !cur || COVER_LIST_OPEN;
+}
+$('#coverDraftSearch').onfocus = () => { COVER_LIST_OPEN = true; renderCoverDraftList(); };
+$('#coverDraftSearch').oninput = () => { COVER_LIST_OPEN = true; renderCoverDraftList(); };
+$('#coverDraftReselect').onclick = () => {
+  COVER_LIST_OPEN = true;
+  renderCoverDraftList();
+  $('#coverDraftSearch').focus();
+};
+$('#coverDraftList').onclick = (e) => {
+  const item = e.target.closest('.cover-draft-item');
+  if (!item) return;
+  $('#coverDraft').value = item.dataset.id;
+  COVER_LIST_OPEN = false;
+  renderCoverDraftList();
+};
+function syncCoverRadioActive() {
+  document.querySelectorAll('.cover-radio').forEach(l => {
+    const input = l.querySelector('input[type="radio"]');
+    l.classList.toggle('active', !!(input && input.checked));
+  });
+}
+document.querySelectorAll('input[name="coverSource"]').forEach(r => r.onchange = () => {
+  const isBase = document.querySelector('input[name="coverSource"]:checked').value === 'base';
+  $('#coverBaseBox').hidden = !isBase;
+  $('#coverCopyBox').hidden = isBase;
+  syncCoverRadioActive();
+});
+syncCoverRadioActive();
+$('#coverDrop').onclick = () => $('#coverFile').click();
+$('#coverFile').onchange = (e) => {
+  COVER_FILE = e.target.files[0] || null;
+  $('#coverDropText').textContent = COVER_FILE ? '已选择：' + COVER_FILE.name : '点击选择底图';
+};
+$('#btnCoverGen').onclick = async () => {
+  const source = document.querySelector('input[name="coverSource"]:checked').value;
+  const style = $('#coverStyle').value;
+  const ratio = $('#coverRatio').value.trim();
+  const fd = new FormData();
+  fd.append('style', style);
+  fd.append('ratio', ratio);
+  if (source === 'base') {
+    if (!COVER_FILE) return toast('请先选择底图', true);
+    if (!$('#coverText').value.trim()) return toast('请填写图片上的文字', true);
+    fd.append('base', COVER_FILE);
+    fd.append('text', $('#coverText').value.trim());
+  } else {
+    const id = $('#coverDraft').value;
+    if (!id) return toast('请先在文案库选择一条文案', true);
+    fd.append('draft_id', id);
+  }
+  const btn = $('#btnCoverGen');
+  btn.disabled = true;
+  const st = $('#coverStatus');
+  st.hidden = false;
+  st.textContent = source === 'base' ? '正在合成封面，请稍候…' : '正在生成中，请稍候…（通常需要几十秒）';
+  $('#coverResult').innerHTML = '';
+  try {
+    const j = await api('/api/cover/generate', { method: 'POST', body: fd });
+    pollCover(j.job_id);
+  } catch (e) {
+    btn.disabled = false;
+    st.textContent = '';
+    st.hidden = true;
+    toast(e.message, true);
+  }
+};
+function pollCover(jid) {
+  clearInterval(COVER_POLL);
+  COVER_POLL = setInterval(async () => {
+    try {
+      const j = await api('/api/cover/job/' + jid);
+      if (j.status === 'running') return;
+      clearInterval(COVER_POLL);
+      $('#btnCoverGen').disabled = false;
+      $('#coverStatus').hidden = true;
+      if (j.status === 'done') {
+        COVER_LAST_DATA_URL = j.data_url || '';
+        $('#coverResult').innerHTML = `<img src="${j.data_url}" alt="封面" style="max-width:360px;border-radius:8px;margin-top:12px">`;
+        $('#coverDonePath').textContent = '保存位置：' + (j.path || '');
+        $('#coverDoneModal').classList.add('open');
+      } else {
+        toast('封面生成失败：' + (j.error || '未知错误'), true);
+      }
+    } catch (e) {
+      clearInterval(COVER_POLL);
+      $('#btnCoverGen').disabled = false;
+      $('#coverStatus').hidden = true;
+      toast(e.message, true);
+    }
+  }, 2000);
+}
+$('#coverDoneClose').onclick = () => $('#coverDoneModal').classList.remove('open');
+$('#coverDoneOk').onclick = () => $('#coverDoneModal').classList.remove('open');
+$('#coverDoneDownload').onclick = () => {
+  if (!COVER_LAST_DATA_URL) return toast('没有可下载的封面', true);
+  const a = document.createElement('a');
+  a.href = COVER_LAST_DATA_URL;
+  a.download = '封面_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.png';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+};

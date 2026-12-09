@@ -39,6 +39,7 @@
     <div data-page-node-id="Hl6AlKAfEqFtUnmmP820rl" class="auth-pill" id="authPill" title="点击到「授权设置」">
       <span data-page-node-id="XBe0OZwUuxXPUZ5b2fETs5" class="dot" id="authDot"></span><span data-page-node-id="6e18TSk0J0L5VPDhPnARnO" id="authText"><!--pnid:f3teCWIlLZdyTQxGGYrv0E-->检测中…</span>
     </div>
+    <span class="muted" id="topVer" style="font-size:12px;margin-left:8px;white-space:nowrap"></span>
   </div>
 </header>
 
@@ -637,6 +638,89 @@
     <div data-page-node-id="fkQFQ4OU1ilLDCfbJGpBya" class="draft-list" id="draftList"></div>
   </div>
 </section>
+
+<!-- ============ AI封面生成 ============ -->
+<section class="page" id="page-cover">
+  <div class="card">
+    <div class="card-head">
+      <h2>AI封面生成</h2>
+    </div>
+    <p class="hint">二选一：上传底图并填写图上文字，或从文案库选一条文案。两者不能同时使用。</p>
+
+    <div class="cover-mode-title">选择封面文字来源（单选，二选一）</div>
+    <div class="cover-mode">
+      <label class="cover-radio">
+        <input type="radio" name="coverSource" value="base" checked>
+        <span class="cover-radio-text">
+          <b>上传底图 + 填写文字</b>
+          <small>本地合成：把文字印在你上传的图上，秒出、不消耗积分</small>
+        </span>
+      </label>
+      <label class="cover-radio">
+        <input type="radio" name="coverSource" value="copy">
+        <span class="cover-radio-text">
+          <b>从文案库选文案</b>
+          <small>AI 生图：搜索文案库标题，AI 按风格生成新封面（消耗积分）</small>
+        </span>
+      </label>
+    </div>
+
+    <div id="coverBaseBox">
+      <div class="drop" id="coverDrop">
+        <input accept="image/*" hidden id="coverFile" type="file">
+        <p id="coverDropText">点击选择底图</p>
+      </div>
+      <label class="fld"><span>图片上的文字</span>
+        <textarea id="coverText" rows="3" placeholder="例如：3步学会剪映口播视频"></textarea>
+      </label>
+    </div>
+
+    <div id="coverCopyBox" hidden>
+      <label class="fld"><span>搜索文案标题（来自文案库，输入关键字检索）</span>
+        <input id="coverDraftSearch" type="text" placeholder="输入抖音文案标题关键字" autocomplete="off">
+      </label>
+      <div id="coverDraftList" class="cover-draft-list"></div>
+      <div class="cover-draft-picked">
+        <span id="coverDraftPicked"></span>
+        <button type="button" id="coverDraftReselect" class="cover-reselect" hidden>重新选择</button>
+      </div>
+      <input id="coverDraft" type="hidden" value="">
+    </div>
+
+    <div class="cover-opts">
+      <label class="fld"><span>封面风格（热门抖音封面）</span>
+        <select id="coverStyle"></select>
+      </label>
+      <label class="fld"><span>比例（可自由输入，如 3:4、9:16、1:1）</span>
+        <input id="coverRatio" value="3:4" placeholder="3:4">
+      </label>
+    </div>
+
+    <div class="btns">
+      <button class="btn primary" id="btnCoverGen">生成封面</button>
+    </div>
+    <p class="muted" id="coverStatus" hidden></p>
+    <div id="coverResult"></div>
+  </div>
+</section>
+
+<!-- 封面生成成功弹窗 -->
+<div class="modal-mask" id="coverDoneModal">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-head">
+      <h2>🎉 生成成功啦</h2>
+      <button class="modal-x" id="coverDoneClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <p>封面图已生成并保存到图片目录。</p>
+      <p class="muted" id="coverDonePath"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="coverDoneDownload">下载图片</button>
+      <button class="btn primary" id="coverDoneOk">好的</button>
+    </div>
+  </div>
+</div>
 
 <!-- ============ 文案提示词 ============ -->
 <section class="page" id="page-prompts">

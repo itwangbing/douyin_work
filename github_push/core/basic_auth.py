@@ -127,23 +127,25 @@ def image_test(cfg):
 
 
 def _image_test_inner(cfg):
-    """按 baseURL + KEY 真发一次请求：先 /models 轻探，再按所选方式发一张最小图。"""
+    """按 baseURL + apiKey 真发一次余额查询：接口连通、KEY 有效、有余额即通过。
+
+    该图片服务是「异步任务」接口（create-task / query-task），
+    认证走请求体 apiKey 字段。测试用不扣费的 /account/balance 校验，
+    避免每次点测试都真正出图扣积分。
+    """
     key = (cfg.get("api_key") or "").strip()
     base = (cfg.get("base_url") or "").strip().rstrip("/")
     model = (cfg.get("model") or "").strip()
-    method = _image_method(cfg)
-    missing = [n for n, v in (("API KEY", key), ("接口地址", base), ("模型名", model)) if not v]
+    missing = [n for n, v in (("API KEY", key), ("接口地址", base)) if not v]
     if missing:
         return {"ok": False, "error": "请先填写：" + "、".join(missing)}
     if not base.startswith("http"):
         return {"ok": False, "error": "接口地址要以 http:// 或 https:// 开头"}
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def call(url, payload=None, timeout=12, verb=None):
-        v = verb or ("POST" if payload is not None else "GET")
-        data = json.dumps(payload).encode("utf-8") if (v == "POST" and payload is not None) else None
-        req = urllib.request.Request(url, data=data, method=v)
-        req.add_header("Authorization", "Bearer " + key)
+    def call(url, payload, timeout=15):
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method="POST")
         req.add_header("Content-Type", "application/json")
         try:
             with opener.open(req, timeout=timeout) as resp:
@@ -153,42 +155,45 @@ def _image_test_inner(cfg):
         except Exception as e:
             return 0, repr(e)[:200]
 
-    st, body = call(base + "/models", verb="GET")
-    if st == 200 and model and (model.lower() in body.lower() or '"data"' in body):
-        found = model.lower() in body.lower()
-        return {"ok": True, "route": "/models", "model_found": found, "method": method,
-                "note": "接口连通、KEY 有效" + ("，模型名已确认" if found else "（模型名不在列表里，仍可尝试出图）")}
+    def looks_like_html(text):
+        t = (text or "").lstrip().lower()
+        return t.startswith("<!doctype") or t.startswith("<html")
+
+    st, body = call(base + "/account/balance", {"apiKey": key})
     if st == 0:
         hint = ""
         low = body.lower()
         if "timed out" in low or "10060" in low:
-            hint = "（连接超时：当前网络到不了这个域名，换国内可达的中转地址）"
+            hint = "（连接超时：当前网络到不了这个域名）"
         elif "name or service" in low or "getaddrinfo" in low:
             hint = "（域名解析失败，检查接口地址是否写错）"
         elif "refused" in low:
             hint = "（端口拒绝连接，检查接口地址和端口）"
         return {"ok": False, "error": "接口连不上%s" % (hint or "：" + body[:160])}
-
-    payload = {"model": model, "prompt": "a white square on white background", "n": 1, "size": "512x512"}
-    if method == "GET":
-        st2, body2 = call(base + "/images/generations?" + urlencode(payload), verb="GET")
-    else:
-        st2, body2 = call(base + "/images/generations", payload, verb="POST")
-    if st2 == 200:
-        return {"ok": True, "route": "/images/generations", "model_found": True, "method": method,
-                "note": "已成功出图（%s 请求），接口、KEY、模型名都可用" % method}
-    detail = (body2 or body or "").strip()[:240]
-    hint = ""
-    other = "GET" if method == "POST" else "POST"
-    if st2 == 405 or st == 405:
-        hint = "（请求方式不对：这个地址不接受 %s，把「请求方式」切成 %s 再试）" % (method, other)
-    elif st in (401, 403) or st2 in (401, 403):
-        hint = "（KEY 无效或无权限）"
-    elif st2 == 404 or st == 404:
-        hint = "（接口地址不对，检查 baseURL 是否为 /v1 结尾）"
-    elif st2 == 400:
-        hint = "（模型名可能不存在）"
-    return {"ok": False, "error": "测试失败 %s%s %s" % (st2 or st, hint, detail), "method": method}
+    if looks_like_html(body):
+        return {"ok": False, "error": "接口地址返回的是网页首页，不是生图 API。请把地址改成 .../open_api/v2 这类 API 根地址"}
+    try:
+        d = json.loads(body)
+    except Exception:
+        return {"ok": False, "error": "接口返回无法解析：%s" % body[:160]}
+    if d.get("code") != 0:
+        msg = str(d.get("message") or body[:160])
+        hint = "（KEY 无效或已被禁用）" if d.get("code") in (401, 403) else ""
+        return {"ok": False, "error": "KEY 校验失败%s：%s" % (hint, msg)}
+    data = d.get("data") or {}
+    bal = data.get("balance")
+    if bal is not None:
+        try:
+            if int(bal) <= 0:
+                return {"ok": False, "error": "账户余额为 0，请到服务商控制台充值后再用"}
+        except Exception:
+            pass
+    bal_txt = ("，余额 %s 积分" % bal) if bal is not None else ""
+    note = "接口连通、KEY 有效%s" % bal_txt
+    if not model or model.startswith("http"):
+        note += "（模型名未填或不是编码，出图时会用默认模型 seedream-5.0-flash-volcano）"
+    return {"ok": True, "route": "/account/balance", "model_found": bool(model and not model.startswith("http")),
+            "method": "POST", "note": note}
 
 
 # ================================================================ AI 大模型授权

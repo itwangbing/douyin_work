@@ -703,6 +703,80 @@ def api_generate_job(jid):
     return ok(status="done", draft=draft, message="文案已生成")
 
 
+@app.route("/api/cover/styles", methods=["GET"])
+def api_cover_styles():
+    from core import cover
+    return ok(styles=cover.styles())
+
+
+@app.route("/api/cover/generate", methods=["POST"])
+def api_cover_generate():
+    """AI 封面：底图+文字 或 文案库草稿，二选一。multipart 上传底图，或 JSON 传 draft_id。"""
+    from core import cover
+    style = (request.form.get("style") or "").strip()
+    ratio = (request.form.get("ratio") or "").strip()
+    text = (request.form.get("text") or "").strip()
+    draft_id = (request.form.get("draft_id") or "").strip()
+    base_file = request.files.get("base")
+    if not request.form and not request.files:
+        d = request.get_json(force=True, silent=True) or {}
+        style = str(d.get("style") or "").strip()
+        ratio = str(d.get("ratio") or "").strip()
+        text = str(d.get("text") or "").strip()
+        draft_id = str(d.get("draft_id") or "").strip()
+    has_base = base_file is not None and bool(base_file.filename)
+    has_text = bool(text)
+    has_draft = bool(draft_id)
+    if has_draft and (has_base or has_text):
+        return fail("底图和文案库文案只能选一种")
+    if not has_draft and not (has_base and has_text):
+        return fail("请上传底图并填写图片上的文字，或从文案库选择一条文案")
+    if not style:
+        return fail("请选择封面风格")
+    if not ratio:
+        return fail("请输入比例，例如 3:4、9:16、1:1")
+    size = None
+    import re
+    m = re.match(r"^\s*(\d+)\s*[:：xX×]\s*(\d+)\s*$", ratio)
+    if m:
+        w, h = int(m.group(1)), int(m.group(2))
+        if w > 0 and h > 0:
+            base_side = 1024
+            if w >= h:
+                size = "%dx%d" % (base_side, max(1, round(base_side * h / w)))
+            else:
+                size = "%dx%d" % (max(1, round(base_side * w / h)), base_side)
+    base_bytes = base_mime = None
+    source_title = ""
+    if has_draft:
+        drafts = store.get_drafts()
+        draft = next((x for x in drafts if x.get("id") == draft_id), None)
+        if not draft:
+            return fail("没有找到这条文案")
+        text = cover.copy_text_from_draft(draft)
+        if not text:
+            return fail("这条文案没有可用的标题或正文")
+        source_title = text.split("\n")[0][:40]
+    else:
+        base_bytes = base_file.read()
+        base_mime = base_file.mimetype or "image/png"
+    try:
+        jid = cover.start(text, style, ratio, size, base_bytes=base_bytes, base_mime=base_mime,
+                          source_title=source_title)
+    except RuntimeError as e:
+        return fail(str(e))
+    return ok(job_id=jid, message="正在生成中")
+
+
+@app.route("/api/cover/job/<jid>", methods=["GET"])
+def api_cover_job(jid):
+    from core import cover
+    job = cover.get_job(jid)
+    if job is None:
+        return fail("任务不存在", 404)
+    return ok(**job)
+
+
 @app.route("/api/rewrite/image_note", methods=["POST"])
 def api_rewrite_image_note():
     """把单篇文案交给豆包改写成图文笔记版（新工作任务，无需上传资料）。"""

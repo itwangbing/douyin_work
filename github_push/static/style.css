@@ -694,3 +694,22 @@ tr:hover td { background: color-mix(in srgb, var(--accent-soft) 35%, transparent
 .cp-item-main p { margin:4px 0 0; color:#6f5a58; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
 .cp-ops { display:flex; gap:6px; flex-shrink:0; }
 @media (max-width: 1100px) { .cp-wrap { grid-template-columns: 1fr; } .cp-types { flex-direction:row; flex-wrap:wrap; border-right:none; padding-right:0; } }
+.cover-mode-title { margin:4px 0 10px; font-size:14px; font-weight:700; color:#4a3a38; text-align:left; }
+.cover-mode { display:flex; flex-direction:column; gap:9px; align-items:stretch; text-align:left; margin:0 0 14px; }
+.cover-radio { display:flex; align-items:flex-start; gap:10px; padding:10px 13px; border:1px solid #eadcd9; border-radius:10px; background:#fff; cursor:pointer; box-sizing:border-box; }
+.cover-radio.active { border-color:#ff7a92; background:#fff6f4; box-shadow:0 0 0 2px #ffe3e8; }
+.cover-radio > input[type="radio"] { flex:0 0 auto; width:auto; min-height:0; padding:0; border:none; background:transparent; margin:3px 0 0; accent-color:#ff7a92; box-shadow:none; }
+.cover-radio > input[type="radio"]:hover, .cover-radio > input[type="radio"]:focus { border:none; box-shadow:none; background:transparent; }
+.cover-radio-text { display:flex; flex-direction:column; gap:3px; flex:1; min-width:0; }
+.cover-radio-text b { font-size:14px; color:#3a2d2b; font-weight:700; line-height:1.4; }
+.cover-radio-text small { font-size:12px; color:#8a7673; line-height:1.55; }
+.cover-draft-list { margin:8px 0; max-height:240px; overflow-y:auto; border:1px solid #eadcd9; border-radius:10px; background:#fff; }
+.cover-draft-list[hidden] { display:none; }
+.cover-draft-item { padding:9px 12px; cursor:pointer; border-bottom:1px solid #f3ebe9; font-size:13.5px; color:#4a3a38; line-height:1.5; overflow-wrap:anywhere; }
+.cover-draft-item:last-child { border-bottom:none; }
+.cover-draft-item:hover { background:#fdf3f1; }
+.cover-draft-item.active { background:#fbe3df; color:#b64a3d; font-weight:600; }
+.cover-draft-picked { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:22px; margin:6px 0; }
+.cover-draft-picked span { color:#8a7673; font-size:13px; }
+.cover-reselect { width:auto; padding:4px 12px; font-size:12px; border:1px solid #eadcd9; border-radius:6px; background:#fff; color:#ff7a92; cursor:pointer; }
+.cover-reselect:hover { background:#fff6f4; border-color:#ff7a92; }

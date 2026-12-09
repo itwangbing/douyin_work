@@ -39,12 +39,13 @@ def _base_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
-DATA_DIR_OVERRIDE = r"G:\AI项目开发\抖音文案开发\data"
-
-
 def data_dir():
-    """数据目录：固定为 G 盘指定路径（不再使用程序同级 data/）。"""
-    d = DATA_DIR_OVERRIDE
+    """数据目录：跟随程序所在目录（exe 同级 data/）。
+
+    以前写死 G 盘路径，换电脑后既找不到数据也无法更新版本标记。
+    现在打包态按 exe 所在目录、源码态按项目目录自动定位，换电脑即用。
+    """
+    d = os.path.join(_base_dir(), "data")
     os.makedirs(os.path.join(d, "uploads"), exist_ok=True)
     return d
 
@@ -171,6 +172,7 @@ NAV_ITEMS = [
     ("hotspots", "热点与选题创作"),
     ("library", "选题清单"),
     ("generate", "抖音文案生成"),
+    ("cover", "AI封面生成"),
     ("drafts", "文案库整理"),
     ("viral", "爆款内容库"),
     ("files", "文件管理"),

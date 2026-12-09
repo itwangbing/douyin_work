@@ -58,13 +58,36 @@ DEFAULT_CONFIG = {
     "vision_model": "",          # 留空则用 model
     "temperature": 0.85,
     "max_tokens": 4000,
-    "image_dir": r"G:\AI项目开发\抖音文案开发\images",   # 抖音图文图片存储位置（固定路径）
+    # 图片存储位置：跟随程序根目录，不再写死 G 盘。
+    # 打包态 DATA_DIR 为 exe 同级 data/，其上一级即 exe 所在目录，images 就在旁边。
+    "image_dir": os.path.join(os.path.dirname(DATA_DIR), "images"),
 }
+
+
+# 旧版本写死的路径前缀：换电脑后这些路径不存在，需要自动纠正到程序目录
+_LEGACY_PREFIXES = (
+    r"G:\AI项目开发\抖音文案开发",
+    r"C:\Users\Administrator\WorkBuddy",
+)
+
+
+def _valid_image_dir(value):
+    """旧配置里的写死路径：本机仍存在则保留，否则回退到程序目录。"""
+    if not value or not isinstance(value, str):
+        return ""
+    low = value.replace("/", "\\").lower()
+    if any(low.startswith(p.replace("/", "\\").lower()) for p in _LEGACY_PREFIXES):
+        return value if os.path.isdir(value) else ""
+    return value
 
 
 def get_config():
     cfg = dict(DEFAULT_CONFIG)
-    cfg.update(_read("config.json", {}))
+    saved = _read("config.json", {})
+    cfg.update(saved)
+    # 迁移：旧写死路径在新电脑上不存在时，改用跟随程序目录的新默认值
+    fixed = _valid_image_dir(cfg.get("image_dir"))
+    cfg["image_dir"] = fixed or DEFAULT_CONFIG["image_dir"]
     return cfg
 
 

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.7",
+  "version": "1.0.8",
   "changes": [
     {
       "n": 1,
@@ -35,26 +35,33 @@
       "n": 7,
       "date": "2026-12-07",
       "desc": "启动时自动检查GitHub版本，不一致则弹出设置窗口提示立即更新；检查更新按钮恢复"
+    },
+    {
+      "n": 8,
+      "date": "2026-12-09",
+      "desc": "修复国内网络检查更新失败：多线路自动回退+记住成功线路+拦截假成功"
     }
   ],
   "files": {
-    "app.py": "deca3d5149968bcc6a38da7a984e7dfae9b8946bd0f80b33a4bf02b741ba4113",
+    "app.py": "6904ce031fcbd1178134a772096d59a622c015b65a9ef70869d597d95db05b35",
     "core/__init__.py": "8b084a9f378124b2b1a51563bf3c22444eb7ff33692017da28b2136ae56987ed",
     "core/ai_engine.py": "f510e6b4dc93182e5a840152327d566eaec77e962c8e4c2f8563a37712a30160",
-    "core/basic_auth.py": "932be6d440116419f983dc34bde92d22b726ec1eea128ee09b36103e8f60e2c4",
+    "core/basic_auth.py": "8e768f297200eb33b3713c25f75490e7d2dace563e8b9b61173d9ca0ab4c971d",
     "core/browser_cdp.py": "9e79877a0c4a8501447c75bc7ec0d301703f7b5dc9b1d55ad3f388e34ff55194",
+    "core/cover.py": "9d4fced3eff902324d2226cae4fcaa15aa18aac18aea28c85960a058a32e5a34",
+    "core/cover_local.py": "a64cc433825e56d2e6306643d6cf94eb05a87712f634150e071f8cb824c882ec",
     "core/doubao.py": "b53c6a4aaa11adab59e522ffd161bc4cc828ffbc4c43a161151b509a9d73a900",
     "core/doubao_web.py": "5adc7046c9c82dd52dd737b08cd8578b37d02b211c3384345aba1614582134b3",
     "core/douyin.py": "5a4fa188db3cd54868b7fcb0ef44c77d3fd4541613ada5f55688a9b7cb1ff0f8",
     "core/env_check.py": "99502c53d92a583bea1176e10f03526f79d6616ac43cf120dfed795d533ccca6",
     "core/materials.py": "2dc068587fb9c9c59f7c4af07b278633ade4a32f209dc5793a369c9db58a8786",
     "core/parser.py": "b10db04d03f90529b5e44568c5c031e2e47dc672ccda1dfc91496c0cf0bad352",
-    "core/store.py": "b1e484b53b32d29bdc192aed66cab87c80e889f7018bd3e913b0f5cee92b2298",
-    "core/updater.py": "9e83b7b58d6af1425643950326ec3fe1602b75a0cac7e0eb4aefd817b1c36273",
-    "desktop.py": "d6f0518679572465bee4bb6a1a5cc8fc8a3c925a47cff285f49bdc3f882996ad",
+    "core/store.py": "18596db6f67d72fe1c65071bb50cc677b18720f64f2d586f007a0d97a2ec6a78",
+    "core/updater.py": "738e1a35e8f4afe0764795d965b01527becb1cf470f789739e97c07a7a7d0cc5",
+    "desktop.py": "8d4d48c734c27d8bae61539bc7b8e06aa39806f86aa2e8b3b2c874eea9da6b56",
     "launcher.py": "5c28b923503e94edd027dacd87b854442c2be7a59eadaee12d522978d58e4682",
-    "static/app.js": "17ec45b8605351e5d96dbbb241231997c4c91bc551f0ec39aae1e98bce63bb86",
-    "static/style.css": "085b08d6fb7d9d3544c5c1a55a25ac6eab041989eab95c4c063cd3548bde7529",
-    "templates/index.html": "27187ecbe92693e44a9dbc21087d34071ffed1d7608a88ec0ffb69707333a2ee"
+    "static/app.js": "f065206feb9250895c008ba78e0c6eba0c3e3aa5444cb504e05ba6bd916739f8",
+    "static/style.css": "bb1718da90b3cbe8c0702ee0892b28c6c025d8c667503149e0f43500c1fd34da",
+    "templates/index.html": "6875143c1430111567ff74579e3166b52d1803e129808255c5180479f0a9e92f"
   }
 }

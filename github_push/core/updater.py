@@ -87,8 +87,14 @@ def code_root():
 
 
 def data_dir():
-    # 数据目录已迁移到 G 盘，与 desktop.py 的 DATA_DIR_OVERRIDE 保持一致
-    return r"G:\AI项目开发\抖音文案开发\data"
+    """数据目录：优先用 desktop.py 传入的环境变量，否则跟随程序根目录。
+
+    不再写死 G 盘 —— 换电脑后版本标记读写、检查更新才能正常工作。
+    """
+    env = os.environ.get("DOUYIN_APP_DATA")
+    if env:
+        return os.path.abspath(env)
+    return os.path.join(app_root(), "data")
 
 
 # ============================================================ 版本号计算
@@ -487,13 +493,32 @@ def _ver_newer(a, b):
 # 远端 version.json 结构：
 #   {"version": "1.0.10", "changes": [...], "files": {"core/updater.py": "<sha256>", ...}}
 # files 不含 version.json 本身（它由更新流程写入）。
-GITHUB_RAW_BASE = "https://raw.githubusercontent.com/itwangbing/douyin_work/main/github_push/"
+GITHUB_REPO = "itwangbing/douyin_work"
+GITHUB_BRANCH = "main"
+GITHUB_SUBDIR = "github_push"
+_RAW_PATH = "%s/%s/%s/{rel}" % (GITHUB_REPO, GITHUB_BRANCH, GITHUB_SUBDIR)
+
+# 多线路：同一个文件可从多条线路下载。国内网络下 raw.githubusercontent.com
+# 经常超时/被重置，因此内置若干可用的加速镜像与 CDN，逐条尝试，谁通用谁。
+# 每条为 (线路名, URL 模板)，{rel} 会替换为 quote 过的相对路径。
+DOWNLOAD_LINES = [
+    ("官方", "https://raw.githubusercontent.com/" + _RAW_PATH),
+    ("ghfast", "https://ghfast.top/https://raw.githubusercontent.com/" + _RAW_PATH),
+    ("CDN", "https://cdn.jsdelivr.net/gh/" + GITHUB_REPO + "@" + GITHUB_BRANCH
+     + "/" + GITHUB_SUBDIR + "/{rel}"),
+    ("gh-proxy", "https://gh-proxy.com/https://raw.githubusercontent.com/" + _RAW_PATH),
+    ("ghproxy", "https://ghproxy.net/https://raw.githubusercontent.com/" + _RAW_PATH),
+]
+
+# 保留旧常量（app.py 读取 GITHUB_UPDATE_SOURCE 显示在设置界面）
+GITHUB_RAW_BASE = "https://raw.githubusercontent.com/%s/%s/%s/" % (
+    GITHUB_REPO, GITHUB_BRANCH, GITHUB_SUBDIR)
 REMOTE_VERSION_URL = GITHUB_RAW_BASE + "version.json"
 GITHUB_UPDATE_SOURCE = REMOTE_VERSION_URL  # 默认更新源，界面只读，点「编辑」才能改
 
 
 def _http_get(url, timeout=30, retries=3):
-    """GET 请求；网络层断开时重试，避免偶发的 Remote end closed 直接失败。"""
+    """单线路 GET（保留作备用）；网络层断开时重试。"""
     import time
     last = None
     for i in range(retries):
@@ -508,14 +533,74 @@ def _http_get(url, timeout=30, retries=3):
     raise last
 
 
-def fetch_remote_manifest():
-    """读取 GitHub 上的 version.json（加时间参数绕过 raw 缓存）。"""
+def _line_url(template, rel):
+    """把相对路径替换进线路模板，并加时间戳绕过 CDN 缓存。"""
     import time
-    raw = _http_get(REMOTE_VERSION_URL + "?t=" + str(int(time.time())))
-    d = json.loads(raw.decode("utf-8"))
-    if not d.get("version") or not isinstance(d.get("files"), dict):
-        raise ValueError("远端 version.json 格式不正确")
-    return d
+    url = template.replace("{rel}", urllib.parse.quote(rel, safe="/"))
+    sep = "&" if "?" in url else "?"
+    return url + sep + "t=" + str(int(time.time()))
+
+
+def _fetch(rel, timeout=12, retries=2, validator=None, lines=None, total_timeout=50):
+    """多线路下载单个文件，返回 (内容 bytes, 线路名)。
+
+    - 上次成功的线路排最前（记在 update_config.json 的 fast_line）。
+    - 每条线路内部再重试 retries 次，应对偶发断连。
+    - 识别「返回网页/空内容」这类假成功，避免把 HTML 当更新包写进去。
+    - total_timeout：所有线路的总时间预算，防止网络极差时卡上几分钟。
+    - 全部失败抛 RuntimeError，摘要里列出各线路错误，方便定位。
+    """
+    import time
+    cfg = load_update_config()
+    fast = (cfg.get("fast_line") or "").strip()
+    use_lines = list(lines or DOWNLOAD_LINES)
+    if fast:
+        use_lines.sort(key=lambda x: 0 if x[0] == fast else 1)
+    errors = []
+    deadline = time.time() + total_timeout
+    for name, template in use_lines:
+        if time.time() >= deadline:
+            errors.append("已达总时间上限，停止尝试剩余线路")
+            break
+        url = _line_url(template, rel)
+        for attempt in range(retries):
+            if time.time() >= deadline:
+                break
+            try:
+                req = urllib.request.Request(url, headers={
+                    "User-Agent": "DouyinCopyStudio/1.0",
+                    "Cache-Control": "no-cache",
+                })
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = resp.read()
+                if not data:
+                    raise ValueError("返回内容为空")
+                head = data[:200].lstrip().lower()
+                if head.startswith(b"<!doctype") or head.startswith(b"<html"):
+                    raise ValueError("返回的是网页而非文件内容")
+                if validator and not validator(data):
+                    raise ValueError("内容校验未通过")
+                if (cfg.get("fast_line") or "") != name:
+                    save_update_config({"fast_line": name})
+                return data, name
+            except Exception as e:
+                errors.append("%s[%d]: %s" % (name, attempt + 1, str(e)[:70]))
+                if attempt + 1 < retries:
+                    time.sleep(0.6 * (attempt + 1))
+    raise RuntimeError("已尝试 %d 条线路均失败：%s" % (len(use_lines), "; ".join(errors[:6])))
+
+
+def fetch_remote_manifest():
+    """读取 GitHub 上的 version.json（多线路 + 格式校验）。"""
+    def valid(data):
+        try:
+            d = json.loads(data.decode("utf-8"))
+        except Exception:
+            return False
+        return bool(d.get("version")) and isinstance(d.get("files"), dict)
+
+    raw, _line = _fetch("version.json", validator=valid)
+    return json.loads(raw.decode("utf-8"))
 
 
 def file_sha256(path):
@@ -558,7 +643,8 @@ def check_github_update():
         man = fetch_remote_manifest()
     except Exception as e:
         return {"ok": False, "has_update": False, "current": inst,
-                "message": "检查更新失败，无法读取源码库版本：%s" % e}
+                "message": "检查更新失败：多条下载线路均无法连接，可能是当前网络访问 GitHub 受限。"
+                           "请稍后重试或换网络。详情：%s" % e}
     remote = str(man["version"])
     has = _ver_newer(remote, inst)
     changed = diff_files(code_root(), man) if has else []
@@ -599,9 +685,9 @@ def apply_github_update(expected_version=None, progress=None):
         for i, rel in enumerate(changed):
             say(5 + int(60 * i / max(len(changed), 1)),
                 "下载 %s（%d/%d）" % (rel, i + 1, len(changed)))
-            data = _http_get(GITHUB_RAW_BASE + urllib.parse.quote(rel, safe="/"))
+            data, line = _fetch(rel, timeout=30)
             if hashlib.sha256(data).hexdigest() != str(man["files"][rel]).lower():
-                raise ValueError("文件校验失败（哈希不一致）：%s" % rel)
+                raise ValueError("文件校验失败（哈希不一致，线路 %s）：%s" % (line, rel))
             p = os.path.join(tmp, str(i))
             with open(p, "wb") as f:
                 f.write(data)
